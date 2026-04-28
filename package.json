@@ -1,0 +1,32 @@
+{
+  "name": "rca-project",
+  "version": "1.0.0",
+  "description": "AI-powered root cause analyzer for CI/CD pipelines",
+  "main": "server.js",
+  "type": "module",
+
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+
+  "keywords": [
+    "log-analysis",
+    "ci-cd",
+    "debugging",
+    "ai"
+  ],
+
+  "author": "",
+  "license": "ISC",
+
+  "dependencies": {
+    "axios": "^1.6.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "multer": "^2.1.1",
+    "openai": "^6.34.0",
+    "unzipper": "^0.10.11"
+  }
+}

@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Root Cause Analyzer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', sans-serif;
+      background: #050505;
+      color: #e5e5e5;
+    }
+
+    h1 {
+      text-align: center;
+      padding: 20px;
+      color: #d4af37;
+      font-weight: 500;
+      letter-spacing: 1px;
+    }
+
+    .container {
+      max-width: 950px;
+      margin: auto;
+      padding: 20px;
+    }
+
+    .card {
+      background: #0a0a0a;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+      border: 1px solid #1a1a1a;
+    }
+
+    .upload-box {
+      border: 1px dashed #d4af37;
+      padding: 20px;
+      text-align: center;
+      border-radius: 10px;
+      cursor: pointer;
+      color: #aaa;
+    }
+
+    input {
+      display: none;
+    }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      border-radius: 6px;
+      border: none;
+      background: #d4af37;
+      color: black;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      background: #c19b2e;
+    }
+
+    button:disabled {
+      background: #333;
+      color: #777;
+    }
+
+    .status {
+      font-size: 20px;
+      color: #d4af37;
+    }
+
+    .fix {
+      margin-top: 10px;
+      padding: 12px;
+      background: #111;
+      border-radius: 6px;
+    }
+
+    .stats {
+      display: flex;
+      gap: 10px;
+      margin-top: 15px;
+    }
+
+    .stat-box {
+      flex: 1;
+      background: #000;
+      padding: 12px;
+      border-radius: 6px;
+      text-align: center;
+      border: 1px solid #222;
+    }
+
+    .loading {
+      text-align: center;
+      margin-top: 10px;
+      display: none;
+      color: #aaa;
+    }
+
+    .error {
+      color: red;
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    canvas {
+      background: white;
+      border-radius: 8px;
+      padding: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>Root Cause Analyzer</h1>
+
+<div class="container">
+
+  <div class="card">
+    <label class="upload-box" for="file">
+      Upload log file
+    </label>
+    <input type="file" id="file" />
+
+    <button id="analyzeBtn" disabled onclick="upload()">Analyze Logs</button>
+    <button onclick="startLive()">Start Live Log Stream</button>
+    <button onclick="checkPipeline()">Check Pipeline Connection</button>
+
+    <div class="loading" id="loading">Processing...</div>
+    <div class="error" id="error"></div>
+  </div>
+
+  <div class="card">
+    <div id="status" class="status">No analysis executed</div>
+    <div id="fix" class="fix">Awaiting input</div>
+
+    <div class="stats">
+      <div class="stat-box">
+        Severity
+        <div id="severity">-</div>
+      </div>
+      <div class="stat-box">
+        Confidence
+        <div id="confidence">-</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="chart"></canvas>
+  </div>
+
+</div>
+
+<script>
+let chart;
+
+document.getElementById("file").addEventListener("change", () => {
+  document.getElementById("analyzeBtn").disabled = false;
+});
+
+function updateUI(result) {
+  const issue = result.issues && result.issues.length > 0 ? result.issues[0] : null;
+
+  document.getElementById("status").innerText =
+    issue ? issue.root_cause : result.summary || "No issues detected";
+
+  document.getElementById("fix").innerText =
+    issue ? issue.fix : "No actionable issues";
+
+  document.getElementById("severity").innerText = result.severity || "-";
+  document.getElementById("confidence").innerText = result.confidence || "-";
+
+  if (!issue) {
+    if (chart) chart.destroy();
+    return;
+  }
+
+  const labels = result.issues.map(i => i.root_cause);
+  const values = result.issues.map(i => i.occurrences || 1);
+
+  const ctx = document.getElementById("chart");
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{
+        label: "Detected Failures",
+        data: values
+      }]
+    }
+  });
+}
+
+async function upload() {
+  const file = document.getElementById("file").files[0];
+  const loading = document.getElementById("loading");
+  const error = document.getElementById("error");
+
+  error.innerText = "";
+  loading.style.display = "block";
+
+  const formData = new FormData();
+  formData.append("logfile", file);
+
+  try {
+    const res = await fetch("http://localhost:5000/analyze", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await res.json();
+
+    if (data.error) {
+      error.innerText = data.error;
+    } else {
+      updateUI(data.result);
+    }
+
+  } catch {
+    error.innerText = "Request failed";
+  }
+
+  loading.style.display = "none";
+}
+
+function startLive() {
+  const socket = new WebSocket("ws://localhost:8080");
+
+  socket.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    updateUI(data);
+  };
+}
+
+async function checkPipeline() {
+  const loading = document.getElementById("loading");
+  const error = document.getElementById("error");
+
+  loading.style.display = "block";
+  error.innerText = "";
+
+  try {
+    const res = await fetch("http://localhost:5000/analyze/pipeline-status");
+    const data = await res.json();
+
+    document.getElementById("status").innerText = data.message;
+    document.getElementById("fix").innerText =
+      "Connect CI/CD (GitHub Actions / Jenkins) to enable analysis";
+
+    document.getElementById("severity").innerText = "-";
+    document.getElementById("confidence").innerText = "-";
+
+    if (chart) chart.destroy();
+
+  } catch {
+    error.innerText = "Pipeline check failed";
+  }
+
+  loading.style.display = "none";
+}
+</script>
+
+</body>
+</html>
